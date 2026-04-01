@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GCSE Past Paper Downloader</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <div class="card">
+            <h1>GCSE Past Paper Downloader</h1>
+            <p class="subtitle">Select your exam board and subject to download all available past papers and mark schemes.</p>
+
+            <form id="downloadForm">
+                <div class="form-group">
+                    <label for="board">Exam Board</label>
+                    <select id="board" name="board" required>
+                        <option value="" disabled selected>Choose an exam board</option>
+                        {% for board in boards %}
+                        <option value="{{ board }}">{{ board }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="qualification">Qualification</label>
+                    <select id="qualification" name="qualification" disabled>
+                        <option value="gcse" selected>GCSE</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="subject">Subject</label>
+                    <select id="subject" name="subject" required disabled>
+                        <option value="" disabled selected>Select an exam board first</option>
+                    </select>
+                </div>
+
+                <button type="submit" class="btn btn-primary" id="downloadBtn" disabled>
+                    Download All Papers
+                </button>
+            </form>
+
+            <div class="status" id="status" style="display: none;">
+                <div class="status-message" id="statusMessage"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const boardSelect = document.getElementById('board');
+        const subjectSelect = document.getElementById('subject');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const statusDiv = document.getElementById('status');
+        const statusMessage = document.getElementById('statusMessage');
+        const form = document.getElementById('downloadForm');
+
+        boardSelect.addEventListener('change', async () => {
+            const board = boardSelect.value;
+            subjectSelect.innerHTML = '<option value="" disabled selected>Loading subjects...</option>';
+            subjectSelect.disabled = true;
+            downloadBtn.disabled = true;
+
+            try {
+                const resp = await fetch(`/api/subjects?board=${encodeURIComponent(board)}`);
+                const subjects = await resp.json();
+
+                subjectSelect.innerHTML = '<option value="" disabled selected>Choose a subject</option>';
+                subjects.forEach(s => {
+                    const opt = document.createElement('option');
+                    opt.value = s.key;
+                    opt.textContent = s.name;
+                    subjectSelect.appendChild(opt);
+                });
+                subjectSelect.disabled = false;
+            } catch {
+                subjectSelect.innerHTML = '<option value="" disabled selected>Failed to load subjects</option>';
+            }
+        });
+
+        subjectSelect.addEventListener('change', () => {
+            downloadBtn.disabled = !subjectSelect.value;
+        });
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const board = boardSelect.value;
+            const subject = subjectSelect.value;
+
+            if (!board || !subject) return;
+
+            // Show loading state
+            downloadBtn.disabled = true;
+            downloadBtn.textContent = 'Downloading...';
+            statusDiv.style.display = 'block';
+            statusMessage.className = 'status-message';
+            statusMessage.innerHTML = '<span class="spinner"></span> Searching for papers and downloading... This may take a minute.';
+
+            try {
+                const formData = new FormData();
+                formData.append('board', board);
+                formData.append('subject', subject);
+
+                const resp = await fetch('/download', {
+                    method: 'POST',
+                    body: formData,
+                });
+
+                if (!resp.ok) {
+                    const err = await resp.json();
+                    throw new Error(err.error || 'Download failed.');
+                }
+
+                // Trigger browser download from the response blob
+                const blob = await resp.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+
+                // Get filename from Content-Disposition header or use default
+                const disposition = resp.headers.get('Content-Disposition');
+                let filename = `${board} GCSE Papers.zip`;
+                if (disposition) {
+                    const match = disposition.match(/filename[^;=\n]*=["']?([^"';\n]*)["']?/);
+                    if (match) filename = decodeURIComponent(match[1]);
+                }
+
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+
+                statusMessage.className = 'status-message success';
+                statusMessage.textContent = 'Download complete! Check your downloads folder.';
+            } catch (err) {
+                statusMessage.className = 'status-message error';
+                statusMessage.textContent = err.message;
+            } finally {
+                downloadBtn.disabled = false;
+                downloadBtn.textContent = 'Download All Papers';
+            }
+        });
+    </script>
+</body>
+</html>
