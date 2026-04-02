@@ -5,12 +5,21 @@ from scrapers.base import BaseScraper
 class OCRScraper(BaseScraper):
     """Scraper for OCR past papers.
 
-    OCR hosts past papers on ocr.org.uk under qualification-specific
-    assessment pages. The pages list downloadable PDFs for question
-    papers and mark schemes.
+    Tries the official OCR page first, then falls back to
+    Physics & Maths Tutor which aggregates OCR papers.
     """
 
     def find_papers(self, subject_config):
+        # Try official site first
+        papers = self._scrape_official(subject_config)
+
+        # Fall back to PMT
+        if not papers:
+            papers = self._scrape_pmt(subject_config)
+
+        return papers
+
+    def _scrape_official(self, subject_config):
         url = subject_config["url"]
         papers = []
         seen_urls = set()
@@ -26,14 +35,11 @@ class OCRScraper(BaseScraper):
 
             if not full_url.lower().endswith(".pdf"):
                 continue
-
             if full_url in seen_urls:
                 continue
             seen_urls.add(full_url)
 
             link_text = link.get_text(strip=True)
-
-            # Check parent context for type clues
             parent_text = ""
             parent = link.find_parent(["div", "li", "tr", "section"])
             if parent:
@@ -42,15 +48,16 @@ class OCRScraper(BaseScraper):
             paper_type = self.categorise_link(full_url, link_text)
             if paper_type is None:
                 paper_type = self.categorise_link(full_url, parent_text)
-
             if paper_type is None:
                 continue
 
             filename = self.make_filename(full_url, link_text)
-            papers.append({
-                "name": filename,
-                "url": full_url,
-                "type": paper_type,
-            })
+            papers.append({"name": filename, "url": full_url, "type": paper_type})
 
         return papers
+
+    def _scrape_pmt(self, subject_config):
+        from scrapers.pmt import PMTScraper
+        pmt = PMTScraper()
+        pmt.session = self.session
+        return pmt.find_papers(subject_config)

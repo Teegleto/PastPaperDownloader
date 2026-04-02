@@ -101,6 +101,8 @@ def main():
 
     # ── Step 4: Scrape and download ──────────────────────────────────────
     print(f"\n  {YELLOW}Searching for papers on {board_name}...{RESET}")
+    if board_key == "AQA" and subject_config.get("paper_codes"):
+        print(f"  {DIM}Checking AQA filestore URLs (this may take a moment)...{RESET}")
 
     scraper = get_scraper(board_key)
 
